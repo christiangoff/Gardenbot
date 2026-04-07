@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Images{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+  <h1 class="h3 mb-0 me-auto"><i class="bi bi-images me-2 text-success"></i>Garden Images</h1>
+</div>
+
+<!-- Device filter -->
+<div class="d-flex gap-2 mb-4 flex-wrap">
+  <a href="{{ url_for('dashboard.images') }}"
+     class="btn btn-sm {% if not selected_device %}btn-success{% else %}btn-outline-secondary{% endif %}">
+    All Devices
+  </a>
+  {% for d in devices %}
+  <a href="{{ url_for('dashboard.images', device_id=d.device_id) }}"
+     class="btn btn-sm {% if selected_device == d.device_id %}btn-success{% else %}btn-outline-secondary{% endif %}">
+    {{ d.name }}
+  </a>
+  {% endfor %}
+</div>
+
+{% if images %}
+<div class="row row-cols-2 row-cols-sm-3 row-cols-md-4 row-cols-lg-6 g-3">
+  {% for img in images %}
+  <div class="col">
+    <div class="card h-100 shadow-sm border-0">
+      <a href="{{ url_for('static', filename='uploads/images/' + img.filename) }}" target="_blank">
+        <img src="{{ url_for('static', filename='uploads/images/' + img.filename) }}"
+             class="card-img-top garden-thumb-lg" alt="Garden image">
+      </a>
+      <div class="card-body p-2">
+        <p class="card-text small text-muted mb-1">
+          <code>{{ img.device_id }}</code>
+        </p>
+        <p class="card-text small text-muted mb-1">
+          <i class="bi bi-clock me-1"></i>{{ img.captured_at.strftime('%Y-%m-%d %H:%M') }}
+        </p>
+        <span class="badge bg-light text-dark border">{{ img.trigger }}</span>
+        {% if img.file_size %}
+        <span class="badge bg-light text-dark border ms-1">
+          {{ '%.1f'|format(img.file_size / 1024) }} KB
+        </span>
+        {% endif %}
+      </div>
+      <div class="card-footer p-1 bg-transparent">
+        <button class="btn btn-outline-danger btn-sm w-100"
+                onclick="deleteImage({{ img.id }})">
+          <i class="bi bi-trash me-1"></i>Delete
+        </button>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="text-center py-5 text-muted">
+  <i class="bi bi-camera display-1 d-block mb-3 text-success opacity-50"></i>
+  <h4>No images yet</h4>
+  <p>Images will appear here when a camera-equipped device captures them.</p>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API_KEY = "{{ config.API_KEY }}";
+
+async function deleteImage(id) {
+  if (!confirm('Delete this image?')) return;
+  const r = await fetch(`/api/v1/images/${id}`,
+    { method: 'DELETE', headers: { 'X-API-Key': API_KEY } });
+  if (r.ok) location.reload();
+  else alert('Failed to delete image');
+}
+</script>
+{% endblock %}

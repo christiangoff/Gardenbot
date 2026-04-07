@@ -1,0 +1,42 @@
+{
+  "server_url": "http://192.168.1.100:5000",
+  "api_key": "changeme-in-production",
+  "device_id": "bed-north-01",
+  "device_name": "North Raised Bed",
+  "location": "Back garden, north row",
+  "poll_interval_seconds": 30,
+  "reading_interval_seconds": 300,
+  "camera_interval_seconds": 3600,
+  "sensors": {
+    "dht22": {
+      "enabled": false,
+      "gpio_pin": 4
+    },
+    "soil_moisture": {
+      "enabled": false,
+      "adc_channel": 0,
+      "dry_value": 3.3,
+      "wet_value": 1.1
+    },
+    "light": {
+      "enabled": false,
+      "i2c_address": "0x23"
+    },
+    "mock": {
+      "enabled": true,
+      "comment": "Simulated sensors for testing without hardware. Disable in production."
+    }
+  },
+  "relay": {
+    "enabled": false,
+    "gpio_pin": 17,
+    "active_low": true,
+    "max_duration_seconds": 300
+  },
+  "camera": {
+    "enabled": false,
+    "resolution": [1280, 720],
+    "rotation": 0,
+    "use_picamera2": true
+  }
+}

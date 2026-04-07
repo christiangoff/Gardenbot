@@ -1,0 +1,15 @@
+[Unit]
+Description=Gardenbot IoT Device Client
+After=network.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/Gardenbot/device
+ExecStart=/usr/bin/python3 main.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

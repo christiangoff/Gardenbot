@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+  <h1 class="h3 mb-0 me-auto">
+    <i class="bi bi-grid me-2 text-success"></i>Garden Overview
+  </h1>
+  {% if total_alerts > 0 %}
+  <a href="{{ url_for('dashboard.alerts') }}" class="btn btn-warning btn-sm me-2">
+    <i class="bi bi-bell-fill me-1"></i>{{ total_alerts }} Active Alert{{ 's' if total_alerts != 1 }}
+  </a>
+  {% endif %}
+  <span class="text-muted small" id="last-refresh">Auto-refreshing every 30s</span>
+</div>
+
+{% if not device_cards %}
+<div class="text-center py-5 text-muted">
+  <i class="bi bi-router display-1 d-block mb-3 text-success opacity-50"></i>
+  <h4>No devices registered yet</h4>
+  <p>Start a garden device client to have it register automatically,<br>
+     or use the API: <code>POST /api/v1/devices/register</code></p>
+</div>
+{% else %}
+<div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-4">
+  {% for card in device_cards %}
+  {% set d = card.device %}
+  {% set r = card.latest %}
+  <div class="col">
+    <div class="card h-100 shadow-sm device-card {% if not card.is_online %}border-secondary{% elif card.unresolved_alerts > 0 %}border-warning{% else %}border-success{% endif %}"
+         data-device-id="{{ d.device_id }}">
+      <div class="card-header d-flex align-items-center">
+        <span class="status-dot me-2 {% if card.is_online %}bg-success{% else %}bg-secondary{% endif %}"></span>
+        <span class="fw-semibold me-auto">{{ d.name }}</span>
+        {% if card.unresolved_alerts > 0 %}
+        <span class="badge bg-warning text-dark ms-2">
+          <i class="bi bi-exclamation-triangle"></i> {{ card.unresolved_alerts }}
+        </span>
+        {% endif %}
+        <a href="{{ url_for('dashboard.device_detail', device_id=d.device_id) }}"
+           class="btn btn-outline-secondary btn-sm ms-2">
+          <i class="bi bi-arrow-right"></i>
+        </a>
+      </div>
+      <div class="card-body">
+        {% if d.location %}
+        <p class="text-muted small mb-3"><i class="bi bi-geo-alt me-1"></i>{{ d.location }}</p>
+        {% endif %}
+
+        <div class="row g-3 text-center">
+          {% if 'dht22' in d.get_capabilities() or r and r.temperature_c is not none %}
+          <div class="col-6">
+            <div class="reading-widget">
+              <div class="reading-icon text-danger"><i class="bi bi-thermometer-half"></i></div>
+              <div class="reading-value" id="{{ d.device_id }}-temp">
+                {% if r and r.temperature_c is not none %}{{ '%.1f'|format(r.temperature_c) }}°C
+                {% else %}<span class="text-muted">—</span>{% endif %}
+              </div>
+              <div class="reading-label">Temperature</div>
+            </div>
+          </div>
+          {% endif %}
+
+          {% if 'dht22' in d.get_capabilities() or r and r.humidity_pct is not none %}
+          <div class="col-6">
+            <div class="reading-widget">
+              <div class="reading-icon text-info"><i class="bi bi-droplet-half"></i></div>
+              <div class="reading-value" id="{{ d.device_id }}-humidity">
+                {% if r and r.humidity_pct is not none %}{{ '%.1f'|format(r.humidity_pct) }}%
+                {% else %}<span class="text-muted">—</span>{% endif %}
+              </div>
+              <div class="reading-label">Humidity</div>
+            </div>
+          </div>
+          {% endif %}
+
+          {% if 'soil_moisture' in d.get_capabilities() or r and r.soil_moisture is not none %}
+          <div class="col-6">
+            <div class="reading-widget">
+              <div class="reading-icon text-success"><i class="bi bi-moisture"></i></div>
+              <div class="reading-value" id="{{ d.device_id }}-soil">
+                {% if r and r.soil_moisture is not none %}
+                  {{ '%.1f'|format(r.soil_moisture) }}%
+                {% else %}<span class="text-muted">—</span>{% endif %}
+              </div>
+              <div class="reading-label">Soil Moisture</div>
+            </div>
+          </div>
+          {% endif %}
+
+          {% if 'light' in d.get_capabilities() or r and r.light_lux is not none %}
+          <div class="col-6">
+            <div class="reading-widget">
+              <div class="reading-icon text-warning"><i class="bi bi-brightness-high"></i></div>
+              <div class="reading-value" id="{{ d.device_id }}-light">
+                {% if r and r.light_lux is not none %}{{ '%.0f'|format(r.light_lux) }} lx
+                {% else %}<span class="text-muted">—</span>{% endif %}
+              </div>
+              <div class="reading-label">Light</div>
+            </div>
+          </div>
+          {% endif %}
+        </div>
+
+        {% if r %}
+        <p class="text-muted small mt-3 mb-0 text-center">
+          <i class="bi bi-clock me-1"></i>
+          Updated <span class="timeago" data-ts="{{ r.recorded_at }}">{{ r.recorded_at }}</span>
+        </p>
+        {% endif %}
+      </div>
+
+      {% if 'relay' in d.get_capabilities() %}
+      <div class="card-footer bg-transparent">
+        <button class="btn btn-outline-primary btn-sm w-100"
+                onclick="sendCommand('{{ d.device_id }}', 'water_on', {duration_seconds: 30})">
+          <i class="bi bi-water me-1"></i>Water Now (30s)
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API_KEY = "{{ config.API_KEY }}";
+
+async function refreshAllDevices() {
+  document.querySelectorAll('[data-device-id]').forEach(async card => {
+    const id = card.dataset.deviceId;
+    try {
+      const resp = await fetch(`/api/v1/readings/${id}/latest`,
+        { headers: { 'X-API-Key': API_KEY } });
+      if (!resp.ok) return;
+      const r = await resp.json();
+      if (!r) return;
+      const set = (suffix, val, unit) => {
+        const el = document.getElementById(`${id}-${suffix}`);
+        if (el) el.textContent = val != null ? `${val.toFixed(1)}${unit}` : '—';
+      };
+      set('temp', r.temperature_c, '°C');
+      set('humidity', r.humidity_pct, '%');
+      set('soil', r.soil_moisture, '%');
+      if (r.light_lux != null) {
+        const el = document.getElementById(`${id}-light`);
+        if (el) el.textContent = `${Math.round(r.light_lux)} lx`;
+      }
+    } catch (e) { /* ignore network errors */ }
+  });
+  document.getElementById('last-refresh').textContent =
+    'Refreshed at ' + new Date().toLocaleTimeString();
+}
+
+setInterval(refreshAllDevices, 30000);
+</script>
+{% endblock %}

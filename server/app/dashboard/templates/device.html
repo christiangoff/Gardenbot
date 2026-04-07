@@ -1,0 +1,329 @@
+{% extends "base.html" %}
+{% block title %}{{ device.name }}{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4 gap-2">
+  <a href="{{ url_for('dashboard.index') }}" class="btn btn-outline-secondary btn-sm">
+    <i class="bi bi-arrow-left"></i>
+  </a>
+  <span class="status-dot {% if is_online %}bg-success{% else %}bg-secondary{% endif %} ms-1"></span>
+  <h1 class="h3 mb-0 me-auto">{{ device.name }}</h1>
+  <span class="badge {% if is_online %}bg-success{% else %}bg-secondary{% endif %}">
+    {{ 'Online' if is_online else 'Offline' }}
+  </span>
+</div>
+
+<div class="row g-4">
+  <!-- Left column: stats + controls -->
+  <div class="col-lg-4">
+
+    <!-- Device info -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold"><i class="bi bi-info-circle me-2"></i>Device Info</div>
+      <ul class="list-group list-group-flush">
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">ID</span>
+          <code>{{ device.device_id }}</code>
+        </li>
+        {% if device.location %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Location</span>
+          <span>{{ device.location }}</span>
+        </li>
+        {% endif %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Type</span>
+          <span>{{ device.device_type }}</span>
+        </li>
+        {% if device.firmware %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Firmware</span>
+          <span>{{ device.firmware }}</span>
+        </li>
+        {% endif %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Capabilities</span>
+          <span>
+            {% for cap in device.get_capabilities() %}
+            <span class="badge bg-secondary me-1">{{ cap }}</span>
+            {% endfor %}
+          </span>
+        </li>
+        {% if device.last_seen %}
+        <li class="list-group-item d-flex justify-content-between">
+          <span class="text-muted">Last seen</span>
+          <span class="timeago" data-ts="{{ device.last_seen.isoformat() }}">
+            {{ device.last_seen.strftime('%Y-%m-%d %H:%M') }} UTC
+          </span>
+        </li>
+        {% endif %}
+      </ul>
+    </div>
+
+    <!-- Commands -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold"><i class="bi bi-terminal me-2"></i>Commands</div>
+      <div class="card-body">
+        {% if 'relay' in device.get_capabilities() %}
+        <div class="d-grid gap-2 mb-3">
+          <button class="btn btn-primary"
+                  onclick="sendCommand('{{ device.device_id }}', 'water_on', {duration_seconds:30})">
+            <i class="bi bi-water me-2"></i>Water 30 seconds
+          </button>
+          <button class="btn btn-outline-primary"
+                  onclick="sendCommand('{{ device.device_id }}', 'water_on', {duration_seconds:60})">
+            <i class="bi bi-water me-2"></i>Water 60 seconds
+          </button>
+          <div class="input-group">
+            <input type="number" class="form-control" id="custom-duration-{{ device.device_id }}"
+                   placeholder="Custom seconds" min="5" max="300">
+            <button class="btn btn-outline-secondary"
+                    onclick="sendCustomWater('{{ device.device_id }}')">
+              <i class="bi bi-play"></i> Water
+            </button>
+          </div>
+        </div>
+        {% endif %}
+        {% if 'camera' in device.get_capabilities() %}
+        <button class="btn btn-outline-info w-100 mb-2"
+                onclick="sendCommand('{{ device.device_id }}', 'capture_image', {})">
+          <i class="bi bi-camera me-2"></i>Capture Image
+        </button>
+        {% endif %}
+        <button class="btn btn-outline-danger w-100"
+                onclick="if(confirm('Reboot device?')) sendCommand('{{ device.device_id }}', 'reboot', {})">
+          <i class="bi bi-arrow-clockwise me-2"></i>Reboot Device
+        </button>
+      </div>
+    </div>
+
+    <!-- Watering schedules -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header d-flex align-items-center fw-semibold">
+        <i class="bi bi-clock me-2"></i>Watering Schedules
+        <a href="{{ url_for('dashboard.schedules') }}" class="btn btn-outline-secondary btn-sm ms-auto">
+          <i class="bi bi-pencil"></i>
+        </a>
+      </div>
+      {% if schedules %}
+      <ul class="list-group list-group-flush">
+        {% for s in schedules %}
+        <li class="list-group-item d-flex align-items-center">
+          <span class="badge {% if s.is_enabled %}bg-success{% else %}bg-secondary{% endif %} me-2">
+            {{ 'ON' if s.is_enabled else 'OFF' }}
+          </span>
+          <div>
+            <div class="fw-semibold small">{{ s.name }}</div>
+            <div class="text-muted small">
+              <code>{{ s.cron_expression }}</code> — {{ s.duration_seconds }}s
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="card-body text-muted text-center small">
+        No schedules. <a href="{{ url_for('dashboard.schedules') }}">Add one</a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Right column: charts + history -->
+  <div class="col-lg-8">
+
+    <!-- Sensor charts -->
+    {% if readings %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold"><i class="bi bi-graph-up me-2"></i>Sensor History (last 48 readings)</div>
+      <div class="card-body">
+        <ul class="nav nav-tabs mb-3" id="chartTabs">
+          <li class="nav-item">
+            <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#chart-soil">
+              <i class="bi bi-moisture me-1"></i>Soil
+            </button>
+          </li>
+          <li class="nav-item">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#chart-temp">
+              <i class="bi bi-thermometer-half me-1"></i>Temp
+            </button>
+          </li>
+          <li class="nav-item">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#chart-humidity">
+              <i class="bi bi-droplet-half me-1"></i>Humidity
+            </button>
+          </li>
+          {% if readings | selectattr('light_lux') | list %}
+          <li class="nav-item">
+            <button class="nav-link" data-bs-toggle="tab" data-bs-target="#chart-light">
+              <i class="bi bi-brightness-high me-1"></i>Light
+            </button>
+          </li>
+          {% endif %}
+        </ul>
+        <div class="tab-content">
+          <div class="tab-pane fade show active" id="chart-soil">
+            <canvas id="soilChart" height="120"></canvas>
+          </div>
+          <div class="tab-pane fade" id="chart-temp">
+            <canvas id="tempChart" height="120"></canvas>
+          </div>
+          <div class="tab-pane fade" id="chart-humidity">
+            <canvas id="humidityChart" height="120"></canvas>
+          </div>
+          <div class="tab-pane fade" id="chart-light">
+            <canvas id="lightChart" height="120"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Recent images -->
+    {% if images %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-header d-flex align-items-center fw-semibold">
+        <i class="bi bi-images me-2"></i>Recent Images
+        <a href="{{ url_for('dashboard.images', device_id=device.device_id) }}"
+           class="btn btn-outline-secondary btn-sm ms-auto">View all</a>
+      </div>
+      <div class="card-body">
+        <div class="row g-2">
+          {% for img in images[:6] %}
+          <div class="col-4 col-md-2">
+            <a href="{{ url_for('static', filename='uploads/images/' + img.filename) }}" target="_blank">
+              <img src="{{ url_for('static', filename='uploads/images/' + img.filename) }}"
+                   class="img-thumbnail garden-thumb" alt="Garden image"
+                   title="{{ img.captured_at.strftime('%Y-%m-%d %H:%M') }} UTC">
+            </a>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Alert events -->
+    {% if alert_events %}
+    <div class="card shadow-sm mb-4">
+      <div class="card-header fw-semibold"><i class="bi bi-exclamation-triangle me-2 text-warning"></i>Recent Alerts</div>
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr><th>Time</th><th>Message</th><th>Resolved</th></tr>
+          </thead>
+          <tbody>
+            {% for ev in alert_events %}
+            <tr class="{% if not ev.resolved_at %}table-warning{% endif %}">
+              <td class="small text-nowrap">{{ ev.triggered_at.strftime('%m-%d %H:%M') }}</td>
+              <td class="small">{{ ev.message }}</td>
+              <td>
+                {% if ev.resolved_at %}
+                  <span class="badge bg-success">Yes</span>
+                {% else %}
+                  <span class="badge bg-warning text-dark">No</span>
+                {% endif %}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Command history -->
+    <div class="card shadow-sm">
+      <div class="card-header fw-semibold"><i class="bi bi-list-check me-2"></i>Command History</div>
+      {% if commands %}
+      <div class="table-responsive">
+        <table class="table table-sm mb-0">
+          <thead class="table-light">
+            <tr><th>Time</th><th>Command</th><th>Params</th><th>Status</th><th>By</th></tr>
+          </thead>
+          <tbody>
+            {% for cmd in commands %}
+            <tr>
+              <td class="small text-nowrap">{{ cmd.created_at.strftime('%m-%d %H:%M') }}</td>
+              <td><code class="small">{{ cmd.command }}</code></td>
+              <td class="small text-muted">{{ cmd.params }}</td>
+              <td>
+                <span class="badge
+                  {% if cmd.status == 'acked' %}bg-success
+                  {% elif cmd.status == 'failed' %}bg-danger
+                  {% elif cmd.status == 'delivered' %}bg-info
+                  {% else %}bg-secondary{% endif %}">
+                  {{ cmd.status }}
+                </span>
+              </td>
+              <td class="small text-muted">{{ cmd.created_by }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="card-body text-muted text-center small">No commands yet.</div>
+      {% endif %}
+    </div>
+
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API_KEY = "{{ config.API_KEY }}";
+
+function sendCustomWater(deviceId) {
+  const input = document.getElementById(`custom-duration-${deviceId}`);
+  const duration = parseInt(input.value);
+  if (!duration || duration < 5 || duration > 300) {
+    alert('Enter a duration between 5 and 300 seconds');
+    return;
+  }
+  sendCommand(deviceId, 'water_on', {duration_seconds: duration});
+}
+
+{% if readings %}
+const labels = {{ readings | map(attribute='recorded_at') | map('string') | list | tojson }};
+const soilData = {{ readings | map(attribute='soil_moisture') | list | tojson }};
+const tempData = {{ readings | map(attribute='temperature_c') | list | tojson }};
+const humidityData = {{ readings | map(attribute='humidity_pct') | list | tojson }};
+const lightData = {{ readings | map(attribute='light_lux') | list | tojson }};
+
+function makeChart(canvasId, label, data, color, unit) {
+  const ctx = document.getElementById(canvasId);
+  if (!ctx) return;
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: labels.map(l => l.substring(11, 16)),
+      datasets: [{
+        label: label,
+        data: data,
+        borderColor: color,
+        backgroundColor: color + '20',
+        fill: true,
+        tension: 0.3,
+        pointRadius: 2,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { ticks: { callback: v => v != null ? v.toFixed(1) + unit : '' } },
+        x: { ticks: { maxTicksLimit: 12 } }
+      }
+    }
+  });
+}
+
+makeChart('soilChart', 'Soil Moisture', soilData, '#198754', '%');
+makeChart('tempChart', 'Temperature', tempData, '#dc3545', '°C');
+makeChart('humidityChart', 'Humidity', humidityData, '#0dcaf0', '%');
+makeChart('lightChart', 'Light', lightData, '#ffc107', ' lx');
+{% endif %}
+</script>
+{% endblock %}

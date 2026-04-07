@@ -1,0 +1,17 @@
+[Unit]
+Description=Gardenbot Flask Server
+After=network.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/Gardenbot/server
+Environment=GARDENBOT_API_KEY=your-secret-key-here
+Environment=FLASK_ENV=production
+ExecStart=/usr/bin/gunicorn -w 2 -b 0.0.0.0:5000 "run:app"
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

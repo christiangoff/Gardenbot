@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Schedules{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center mb-4">
+  <h1 class="h3 mb-0 me-auto"><i class="bi bi-clock me-2 text-success"></i>Watering Schedules</h1>
+  <button class="btn btn-success btn-sm" data-bs-toggle="modal" data-bs-target="#addScheduleModal">
+    <i class="bi bi-plus"></i> Add Schedule
+  </button>
+</div>
+
+{% if schedules %}
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead class="table-light">
+        <tr>
+          <th>Status</th>
+          <th>Name</th>
+          <th>Device</th>
+          <th>Cron</th>
+          <th>Duration</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in schedules %}
+        <tr>
+          <td>
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox"
+                     {% if s.is_enabled %}checked{% endif %}
+                     onchange="toggleSchedule({{ s.id }}, this.checked)">
+            </div>
+          </td>
+          <td class="fw-semibold">{{ s.name }}</td>
+          <td><code class="small">{{ s.device_id }}</code></td>
+          <td><code>{{ s.cron_expression }}</code></td>
+          <td>{{ s.duration_seconds }}s</td>
+          <td>
+            <button class="btn btn-outline-danger btn-sm"
+                    onclick="deleteSchedule({{ s.id }})">
+              <i class="bi bi-trash"></i>
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card mt-4 border-0 bg-light">
+  <div class="card-body">
+    <h6 class="fw-semibold"><i class="bi bi-info-circle me-2"></i>Cron Expression Reference</h6>
+    <div class="row g-2 small text-muted">
+      <div class="col-md-4"><code>0 6 * * *</code> — Every day at 6:00 AM</div>
+      <div class="col-md-4"><code>0 6,18 * * *</code> — 6 AM and 6 PM daily</div>
+      <div class="col-md-4"><code>0 7 * * 1,4</code> — Monday and Thursday at 7 AM</div>
+      <div class="col-md-4"><code>*/30 * * * *</code> — Every 30 minutes</div>
+      <div class="col-md-4"><code>0 8 * * 1-5</code> — Weekdays at 8 AM</div>
+      <div class="col-md-4"><code>0 9 * * 6,0</code> — Weekends at 9 AM</div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="text-center py-5 text-muted">
+  <i class="bi bi-clock display-1 d-block mb-3 text-success opacity-50"></i>
+  <h4>No schedules yet</h4>
+  <p>Add a schedule to automate watering for your garden beds.</p>
+  <button class="btn btn-success" data-bs-toggle="modal" data-bs-target="#addScheduleModal">
+    <i class="bi bi-plus me-2"></i>Add First Schedule
+  </button>
+</div>
+{% endif %}
+
+<!-- Add Schedule Modal -->
+<div class="modal fade" id="addScheduleModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">Add Watering Schedule</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">Device</label>
+          <select class="form-select" id="sched-device">
+            <option value="">Select device...</option>
+            {% for d in devices %}
+            <option value="{{ d.device_id }}">{{ d.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Schedule Name</label>
+          <input type="text" class="form-control" id="sched-name"
+                 placeholder="e.g. Morning Watering">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Cron Expression</label>
+          <input type="text" class="form-control font-monospace" id="sched-cron"
+                 placeholder="0 6 * * *">
+          <div class="form-text">Use cron syntax: minute hour day month weekday</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Duration (seconds)</label>
+          <input type="number" class="form-control" id="sched-duration"
+                 value="60" min="5" max="3600">
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-success" onclick="createSchedule()">Save Schedule</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const API_KEY = "{{ config.API_KEY }}";
+
+async function createSchedule() {
+  const device_id = document.getElementById('sched-device').value;
+  const name = document.getElementById('sched-name').value.trim();
+  const cron = document.getElementById('sched-cron').value.trim();
+  const duration = parseInt(document.getElementById('sched-duration').value);
+  if (!device_id || !name || !cron) {
+    alert('Please fill in all fields');
+    return;
+  }
+  const r = await fetch('/api/v1/schedules', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY },
+    body: JSON.stringify({ device_id, name, cron_expression: cron, duration_seconds: duration }),
+  });
+  if (r.ok) location.reload();
+  else alert('Error: ' + await r.text());
+}
+
+async function deleteSchedule(id) {
+  if (!confirm('Delete this schedule?')) return;
+  await fetch(`/api/v1/schedules/${id}`,
+    { method: 'DELETE', headers: { 'X-API-Key': API_KEY } });
+  location.reload();
+}
+
+async function toggleSchedule(id, enabled) {
+  await fetch(`/api/v1/schedules/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', 'X-API-Key': API_KEY },
+    body: JSON.stringify({ is_enabled: enabled }),
+  });
+}
+</script>
+{% endblock %}
